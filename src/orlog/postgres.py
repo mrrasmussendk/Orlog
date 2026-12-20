@@ -10,7 +10,7 @@ from orlog.evidence import LIMIT, Claim, EvidenceUnavailable, History, Revision
 CONNECT_SECONDS = 5
 SCOPE = "tenant = %s AND entity = %s AND attribute = %s"
 COVERAGE = f"SELECT complete_through FROM orlog_source.coverage WHERE {SCOPE} LIMIT 2"
-INVENTORY = f"""SELECT id FROM orlog_source.inventory WHERE {SCOPE}
+INVENTORY = f"""SELECT id, recorded_at FROM orlog_source.inventory WHERE {SCOPE}
                 AND recorded_at <= %s ORDER BY id LIMIT %s"""
 HISTORY = f"""SELECT id, value, effective_at, recorded_at FROM orlog_source.revisions
               WHERE {SCOPE} AND recorded_at <= %s ORDER BY id LIMIT %s"""
@@ -44,4 +44,5 @@ def read_history(conn: "Connection", claim: Claim) -> History:
     inventory = conn.execute(INVENTORY, params).fetchall()
     records = conn.execute(HISTORY, params).fetchall()
     rows = tuple(Revision(id=i, value=v, effective=e, recorded=r) for i, v, e, r in records)
-    return History(scope=scope, through=coverage[0][0], expected=tuple(i for i, in inventory), rows=rows)
+    return History(scope=scope, through=coverage[0][0], expected=tuple(i for i, _ in inventory),
+                   rows=rows, inventory=tuple(inventory))

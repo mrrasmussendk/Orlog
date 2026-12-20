@@ -53,6 +53,14 @@ class History(Frozen):
     through: AwareDatetime
     expected: tuple[str, ...]
     rows: tuple[Revision, ...]
+    # Original v1 receipts contain only IDs. New PostgreSQL captures bind each
+    # ID to its independently reported transaction time as well.
+    inventory: tuple[tuple[str, AwareDatetime], ...] | None = None
+
+    def dates_match(self) -> bool:
+        if self.inventory is None:
+            return True
+        return sorted(self.inventory) == sorted((row.id, row.recorded) for row in self.rows)
 
     def incomplete(self, claim: Claim) -> str | None:
         if self.scope != claim.scope:
@@ -71,6 +79,8 @@ class History(Frozen):
             return "AMBIGUOUS_HISTORY"
         if any(not row.effective <= row.recorded <= claim.known_as_of for row in self.rows):
             return "INVALID_WINDOW"
+        if not self.dates_match():
+            return "INVENTORY_MISMATCH"
         return None
 
 
