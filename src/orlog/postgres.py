@@ -28,6 +28,8 @@ class PostgresEvidence:
         try:
             with psycopg.connect(self.dsn, connect_timeout=CONNECT_SECONDS) as conn:
                 conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                conn.execute("SET LOCAL TIME ZONE 'UTC'")
+                conn.execute("SET LOCAL search_path = pg_catalog")
                 conn.execute("SET LOCAL statement_timeout = '5s'")
                 return read_history(conn, claim)
         except (psycopg.Error, ValueError, OverflowError) as exc:

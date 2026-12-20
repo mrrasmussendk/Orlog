@@ -73,3 +73,33 @@ def test_overflow_is_not_a_complete_prefix(database):
 def test_connection_credentials_are_private():
     reader = PostgresEvidence("postgresql://reader:password@example.invalid/db")
     assert "password" not in repr(reader)
+
+
+def test_provider_enforces_read_only_consistent_utc_view(database):
+    import psycopg
+
+    with psycopg.connect(database) as db:
+        db.execute(RESTORE)
+        db.execute("""CREATE OR REPLACE VIEW orlog_source.revisions AS
+            SELECT tenant, entity, attribute, id, value, effective_at, recorded_at FROM public.drills
+            WHERE current_setting('transaction_read_only') = 'on'
+              AND current_setting('transaction_isolation') = 'repeatable read'
+              AND current_setting('TimeZone') = 'UTC'
+              AND current_setting('search_path') = 'pg_catalog'""")
+    history = PostgresEvidence(database).read(CURRENT)
+    assert history.incomplete(CURRENT) is None
+    assert sorted(history.inventory) == sorted((r.id, r.recorded) for r in history.rows)
+
+
+def test_same_id_with_changed_recording_time_abstains(database, tmp_path):
+    import psycopg
+    from orlog.evidence import EvidenceLedger
+
+    with psycopg.connect(database) as db:
+        db.execute(RESTORE)
+        db.execute("""UPDATE public.drills SET recorded_at = '2026-05-04 00:00Z'
+                      WHERE tenant = 'demo-bank' AND id = 'R2'""")
+    ledger = EvidenceLedger(tmp_path / "log")
+    receipt = ledger.capture(PostgresEvidence(database), CURRENT)
+    assert receipt.decision.reason == "INVENTORY_MISMATCH"
+    assert ledger.replay(CURRENT.scope.tenant, receipt.snapshot_id).decision.status == "ABSTAINED"
