@@ -67,3 +67,34 @@ def test_legacy_receipt_cannot_return_foreign_rows(tmp_path):
     draft = EventDraft(occurred_at=JUNE, type=SNAPSHOT, actor="legacy", payload=snapshot.model_dump(mode="json"))
     with pytest.raises(StorageError, match="scope"):
         ledger.replay(KEY.tenant, _hash_of(ledger.log.append(draft)))
+
+
+def test_offline_demo_reads_an_existing_ledger_without_writes(tmp_path, monkeypatch, capsys):
+    from examples.recovery.demo import CURRENT, PAYMENTS, main
+    from orlog.errors import StorageError
+
+    path = tmp_path / "log"
+    history = HISTORY.model_copy(update={"scope": PAYMENTS})
+    receipt = EvidenceLedger(path).capture(Mock(read=Mock(return_value=history)), CURRENT)
+    original = path.stat().st_mtime_ns
+    monkeypatch.delenv("DEMO_READER", raising=False)
+    monkeypatch.delenv("DEMO_WRITER", raising=False)
+    args = ["--ledger", str(path), "--replay"]
+    main([*args, receipt.snapshot_id])
+    output = capsys.readouterr().out
+    assert "Evidence R2 failed" in output and "Replay REJECTED UNSUPPORTED" in output
+    with pytest.raises(StorageError):
+        main([*args, "missing"])
+    assert path.stat().st_mtime_ns == original
+    path.unlink()
+    with pytest.raises(SystemExit) as error:
+        main([*args, receipt.snapshot_id])
+    assert error.value.code == 2 and not path.exists()
+
+
+def test_demo_fails_on_unexpected_outcomes():
+    from examples.recovery.demo import report
+
+    with pytest.raises(RuntimeError, match="Unexpected") as caught:
+        report({})
+    assert "decisions" in str(caught.value)

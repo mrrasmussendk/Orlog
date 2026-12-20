@@ -57,11 +57,6 @@ class History(Frozen):
     # ID to its independently reported transaction time as well.
     inventory: tuple[tuple[str, AwareDatetime], ...] | None = None
 
-    def dates_match(self) -> bool:
-        if self.inventory is None:
-            return True
-        return sorted(self.inventory) == sorted((row.id, row.recorded) for row in self.rows)
-
     def incomplete(self, claim: Claim) -> str | None:
         if self.scope != claim.scope:
             return "WRONG_SCOPE"
@@ -79,7 +74,9 @@ class History(Frozen):
             return "AMBIGUOUS_HISTORY"
         if any(not row.effective <= row.recorded <= claim.known_as_of for row in self.rows):
             return "INVALID_WINDOW"
-        if not self.dates_match():
+        if self.inventory is not None and sorted(self.inventory) != sorted(
+            (row.id, row.recorded) for row in self.rows
+        ):
             return "INVENTORY_MISMATCH"
         return None
 

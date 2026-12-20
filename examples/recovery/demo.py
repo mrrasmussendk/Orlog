@@ -1,8 +1,9 @@
 """Simulate a bad report, a broken export, and a destructive source correction."""
+import argparse
 import os
 from pathlib import Path
 
-from orlog.evidence import Claim, EvidenceLedger, Scope
+from orlog.evidence import Claim, Decision, EvidenceLedger, Scope
 from orlog.postgres import PostgresEvidence
 
 PAYMENTS = Scope(tenant="demo-bank", entity="service:payments", attribute="restore_test")
@@ -31,10 +32,31 @@ def demonstrate(writer, reader, path):
             "fresh": after.decision, "offline": replayed.decision}
 
 
-if __name__ == "__main__":
-    results = demonstrate(os.environ["DEMO_WRITER"], os.environ["DEMO_READER"], Path("/ledger/recovery.jsonl"))
+def report(results: dict[str, Decision]):
     for label, decision in results.items():
         print(label, decision.status, decision.reason)
     actual = [decision.reason for decision in results.values()]
     if actual != ["INCOMPLETE_HISTORY", "EXPIRED", "UNSUPPORTED", "SUPPORTED", "UNSUPPORTED"]:
         raise RuntimeError("Unexpected recovery evidence decisions")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ledger", type=Path, default=Path("/ledger/recovery.jsonl"))
+    parser.add_argument("--replay", metavar="RECEIPT", help="Verify a saved receipt offline")
+    args = parser.parse_args(argv)
+    if args.replay is None:
+        report(demonstrate(os.environ["DEMO_WRITER"], os.environ["DEMO_READER"], args.ledger))
+        return
+    if not args.ledger.is_file():
+        parser.error("Missing ledger. Run the report first.")
+    snapshot = EvidenceLedger(args.ledger).replay(PAYMENTS.tenant, args.replay)
+    print("Claim", snapshot.claim.citation, snapshot.claim.value)
+    if snapshot.history is not None:
+        for row in snapshot.history.rows:
+            print("Evidence", row.id, row.value, row.recorded.isoformat())
+    print("Replay", snapshot.decision.status, snapshot.decision.reason)
+
+
+if __name__ == "__main__":
+    main()

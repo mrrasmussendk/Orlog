@@ -74,10 +74,13 @@ class EventLog:
         initial_prev_hash: str | None = None,
     ) -> None:
         self.path = Path(path)
-        self.path.touch(exist_ok=True)
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._initial_prev_hash = initial_prev_hash
-        self._last_hash = self._compute_last_hash(initial_prev_hash)
+        try:
+            self._last_hash = self._compute_last_hash(initial_prev_hash)
+        except FileNotFoundError:
+            self.path.touch(exist_ok=True)
+            self._last_hash = self._compute_last_hash(initial_prev_hash)
 
     def is_current(self) -> bool:
         """Check that the file still ends at this writer's last observed event."""

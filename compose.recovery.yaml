@@ -22,9 +22,19 @@ services:
       source:
         condition: service_healthy
     environment:
-      DEMO_WRITER: postgresql://postgres:local-demo@source/recovery
+      DEMO_WRITER: postgresql://demo_writer:writer-demo@source/recovery
       DEMO_READER: postgresql://evidence_reader:reader-demo@source/recovery
     volumes:
       - evidence:/ledger
+  replay:
+    profiles: [audit]
+    build:
+      context: .
+      dockerfile: examples/recovery/Dockerfile
+    entrypoint: ["python", "-B", "demo.py", "--replay"]
+    network_mode: none
+    read_only: true
+    volumes:
+      - evidence:/ledger:ro
 volumes:
   evidence:
