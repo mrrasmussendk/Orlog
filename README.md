@@ -25,6 +25,21 @@ always say *why* it believes something.
 > whole idea from scratch, with no jargon and no Norse mythology required.
 > Then come back to [Install](#install) and [Your first 60 seconds](#your-first-60-seconds).
 
+## Verify reports against PostgreSQL
+
+A June recovery report says Payments passed. It cites a genuine January test.
+Can you tell that a failed May test is missing from the export?
+
+The optional PostgreSQL provider checks the returned history against a separate
+source inventory. Orlog abstains on incomplete evidence and saves an append-only
+snapshot for offline replay. Run the synthetic bank example from this checkout.
+
+```sh
+docker compose -f compose.recovery.yaml up --build --exit-code-from report
+```
+
+[Walk through the decisions, replay a receipt and connect your own source](examples/recovery/README.md).
+
 ## Is orlog for you?
 
 **Use it if** you are building an agent where a wrong remembered fact is
