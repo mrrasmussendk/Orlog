@@ -1,0 +1,40 @@
+services:
+  source:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: recovery
+      POSTGRES_PASSWORD: local-demo
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./examples/recovery/source.sql:/docker-entrypoint-initdb.d/01-source.sql:ro
+      - ./examples/recovery/reader.sql:/docker-entrypoint-initdb.d/02-reader.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "recovery"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  report:
+    build:
+      context: .
+      dockerfile: examples/recovery/Dockerfile
+    depends_on:
+      source:
+        condition: service_healthy
+    environment:
+      DEMO_WRITER: postgresql://demo_writer:writer-demo@source/recovery
+      DEMO_READER: postgresql://evidence_reader:reader-demo@source/recovery
+    volumes:
+      - evidence:/ledger
+  replay:
+    profiles: [audit]
+    build:
+      context: .
+      dockerfile: examples/recovery/Dockerfile
+    entrypoint: ["python", "-B", "demo.py", "--replay"]
+    network_mode: none
+    read_only: true
+    volumes:
+      - evidence:/ledger:ro
+volumes:
+  evidence:

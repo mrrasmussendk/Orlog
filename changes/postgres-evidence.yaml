@@ -1,0 +1,14 @@
+id: postgres-evidence
+reason: feature
+actor: mrrasmussendk
+acceptance:
+  - Read PostgreSQL evidence using tenant, key and cutoff, and require independent completeness metadata.
+  - Preserve decisions and immutable snapshots in Orlog for offline replay including conflicting source updates.
+  - Exercise DORA recovery report scenarios with a Docker POC, tests and sequence diagrams.
+delta:
+  add:
+    - {from: examples, to: src}
+  remove: []
+tests:
+  modify: []
+  delete: []
