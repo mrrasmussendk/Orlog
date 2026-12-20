@@ -134,6 +134,9 @@ class EvidenceLedger:
     def capture(self, provider: EvidenceProvider, claim: Claim) -> Receipt:
         try:
             history = provider.read(claim)
+            if history.scope != claim.scope:
+                # A misrouted response must never enter the requesting tenant's log.
+                raise EvidenceUnavailable("Provider returned a different scope")
         except EvidenceUnavailable:
             history = None
         decision = evaluate(claim, history)
@@ -142,6 +145,8 @@ class EvidenceLedger:
                            type=SNAPSHOT, payload=snapshot.model_dump(mode="json"))
         if not self.log.verify_chain():
             raise StorageError("Snapshot chain is damaged")
+        if not self.log.is_current():
+            raise StorageError("Snapshot writer is stale or the last record changed")
         event = self.log.append(draft)
         return Receipt(snapshot_id=_hash_of(event), decision=decision)
 
@@ -154,6 +159,8 @@ class EvidenceLedger:
             snapshot = Snapshot.model_validate(event.payload)
             if snapshot.claim.scope.tenant != tenant:
                 break
+            if snapshot.history is not None and snapshot.history.scope != snapshot.claim.scope:
+                raise StorageError("Snapshot source scope mismatch")
             if evaluate(snapshot.claim, snapshot.history) != snapshot.decision:
                 raise StorageError("Snapshot verdict differs from replay")
             return snapshot

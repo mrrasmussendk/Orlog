@@ -27,3 +27,43 @@ def test_inventory_must_bind_the_right_time_to_each_id(tmp_path, inventory):
 def test_equal_instants_with_different_offsets_match():
     dated = HISTORY.model_copy(update={"inventory": (("R2", MAY.astimezone(timezone(timedelta(hours=2)))),)})
     assert evaluate(CLAIM, dated).status == "VERIFIED"
+
+
+def test_foreign_provider_payload_never_reaches_disk(tmp_path):
+    path = tmp_path / "ledger"
+    other = KEY.model_copy(update={"tenant": "private-tenant"})
+    history = HISTORY.model_copy(update={"scope": other})
+    ledger = EvidenceLedger(path)
+    receipt = ledger.capture(Mock(read=Mock(return_value=history)), CLAIM)
+    assert receipt.decision.status == "ABSTAINED"
+    assert ledger.replay(KEY.tenant, receipt.snapshot_id).history is None
+    assert "private-tenant" not in path.read_text()
+
+
+def test_stale_writer_cannot_break_the_next_link(tmp_path):
+    from orlog.errors import StorageError
+
+    path = tmp_path / "ledger"
+    first, stale = EvidenceLedger(path), EvidenceLedger(path)
+    source = Mock(read=Mock(return_value=HISTORY))
+    receipt = first.capture(source, CLAIM)
+    with pytest.raises(StorageError, match="stale"):
+        stale.capture(source, CLAIM)
+    assert first.replay(KEY.tenant, receipt.snapshot_id).decision == receipt.decision
+    path.write_text(path.read_text().replace("failed", "passed"))
+    with pytest.raises(StorageError, match="changed"):
+        first.capture(source, CLAIM)
+
+
+def test_legacy_receipt_cannot_return_foreign_rows(tmp_path):
+    from orlog.errors import StorageError
+    from orlog.evidence import SNAPSHOT, Snapshot
+    from orlog.models.event import EventDraft
+    from orlog.urd import _hash_of
+
+    history = HISTORY.model_copy(update={"scope": KEY.model_copy(update={"entity": "cards"})})
+    snapshot = Snapshot(claim=CLAIM, history=history, decision=evaluate(CLAIM, history))
+    ledger = EvidenceLedger(tmp_path / "legacy")
+    draft = EventDraft(occurred_at=JUNE, type=SNAPSHOT, actor="legacy", payload=snapshot.model_dump(mode="json"))
+    with pytest.raises(StorageError, match="scope"):
+        ledger.replay(KEY.tenant, _hash_of(ledger.log.append(draft)))

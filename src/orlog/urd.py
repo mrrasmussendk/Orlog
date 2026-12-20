@@ -76,7 +76,12 @@ class EventLog:
         self.path = Path(path)
         self.path.touch(exist_ok=True)
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._initial_prev_hash = initial_prev_hash
         self._last_hash = self._compute_last_hash(initial_prev_hash)
+
+    def is_current(self) -> bool:
+        """Check that the file still ends at this writer's last observed event."""
+        return self._last_hash == self._compute_last_hash(self._initial_prev_hash)
 
     def _compute_last_hash(self, initial_prev_hash: str | None) -> str:
         events = self.read_all()
