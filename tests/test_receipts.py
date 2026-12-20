@@ -98,3 +98,23 @@ def test_demo_fails_on_unexpected_outcomes():
     with pytest.raises(RuntimeError, match="Unexpected") as caught:
         report({})
     assert "decisions" in str(caught.value)
+
+
+def test_ledger_created_between_first_read_and_touch(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    path = tmp_path / "raced"
+    existing = tmp_path / "existing"
+    source = Mock(read=Mock(return_value=HISTORY))
+    first = EvidenceLedger(existing).capture(source, CLAIM)
+    touch = Path.touch
+
+    def concurrent_create(target, *args, **kwargs):
+        existing.rename(target)
+        touch(target, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "touch", concurrent_create)
+    ledger = EvidenceLedger(path)
+    second = ledger.capture(source, CLAIM)
+    assert ledger.replay(KEY.tenant, first.snapshot_id).decision == first.decision
+    assert ledger.replay(KEY.tenant, second.snapshot_id).decision == second.decision

@@ -16,9 +16,9 @@ docker compose -f compose.recovery.yaml up --build --exit-code-from report
 ```
 
 The example creates a disposable PostgreSQL 16 database with no published
-ports. The demo writer hides, restores and edits a synthetic row. Orlog reads
-through a separate role with SELECT privileges. Its ledger lives in a separate
-named volume. Use these credentials only in the isolated demo.
+ports. The export starts with R2 hidden. A demo writer can update only the
+visibility and result columns. Orlog reads through a separate SELECT-only role
+and saves receipts in a named volume. Use these credentials only in the demo.
 
 | Step | Evidence visible to the reader | Outcome |
 |---|---|---|
@@ -28,9 +28,9 @@ named volume. Use these credentials only in the isolated demo.
 | Fresh check after an in-place edit | The source now says R2 passed. | VERIFIED · SUPPORTED |
 | Offline replay of the original receipt | The saved R2 still says failed. | REJECTED · UNSUPPORTED |
 
-The fresh check demonstrates a limitation. An ID inventory detects missing
-records but cannot detect a changed value under the same ID. A new read can
-agree with a bad edit. Retain the original receipt outside the ledger.
+**Why does the fresh check pass?** The inventory records IDs and recording
+times. Editing a result in place leaves both intact. Keep the receipt ID with
+the report in a separate system so a reviewer can check what Orlog saw then.
 
 ## Why a real citation is insufficient
 
@@ -76,20 +76,19 @@ sequenceDiagram
     O-->>R: Recomputed decision still rejects
 ```
 
-Copy the entire `sha256:...` value printed after `Original receipt`. Stop the
-source and keep the volume. Supply the receipt when prompted.
+Copy the entire `sha256:...` value after `Original receipt`. Run these commands
+and paste it at the prompt. The replay container has no network, no database
+credentials and read-only access to the ledger.
 
 ```sh
 docker compose -f compose.recovery.yaml down
+printf 'Original receipt? '
 read -r RECEIPT
-docker compose -f compose.recovery.yaml run --rm --no-deps report python -c '
-import sys
-from pathlib import Path
-from orlog.evidence import EvidenceLedger
-saved = EvidenceLedger(Path("/ledger/recovery.jsonl")).replay("demo-bank", sys.argv[1])
-print(saved.claim, saved.decision, saved.history)
-' "$RECEIPT"
+docker compose -f compose.recovery.yaml run --build --rm replay "$RECEIPT"
 ```
+
+Look for `Evidence R2 failed` followed by `Replay REJECTED UNSUPPORTED`.
+An unknown receipt or a damaged chain stops replay.
 
 To remove the demo ledger when finished, run
 `docker compose -f compose.recovery.yaml down -v`. Keep the volume if you want
@@ -109,8 +108,11 @@ per tenant, entity and attribute. Use stable lowercase service and attribute IDs
 | inventory | id, recorded_at | Independent list of all expected revision IDs and their original recording times |
 | revisions | id, value, effective_at, recorded_at | Each factual revision and its two timestamps |
 
-An upstream publisher should write the inventory from an independent register
-or export manifest. Advance the watermark only after reconciling the feed.
+For example, get the inventory from the recovery team's drill register and
+the results from the backup platform. Join them on the drill ID. Use the same
+original recording timestamp on both sides. A mismatch triggers
+`ABSTAINED / INVENTORY_MISMATCH`. Advance the watermark only after
+reconciling the feed.
 Deriving inventory from the same incomplete view defeats the check. If both
 sources omit R2, Orlog cannot infer its existence. Keep historical versions
 and use a new ID for each correction.
@@ -130,14 +132,18 @@ print(receipt.snapshot_id, receipt.decision)
 ```
 
 The provider uses parameterized queries in a single read-only, repeatable-read
-transaction. It checks matching revision IDs, unique identities and time
+transaction with UTC timestamps and a catalog-only search path. It checks
+revision IDs, recording times, unique identities and time
 windows, source freshness and a 1,000-row limit per key. A missing source,
 stale watermark, conflicting revisions or oversized history cause abstention.
 When complete history excludes the cited record, Heimdall returns NOT_FOUND.
-The repository's regular memory and recall APIs remain unchanged.
+Older v1 receipts retain their original ID-only check during replay.
+A provider response for a different scope is discarded before storage.
 
 **Storage boundary.** Use a dedicated ledger path, one writer and an authorized
-tenant per deployment. Snapshots contain source values in plaintext. Restrict
+tenant per deployment. Orlog rejects a stale writer if the log has advanced
+since it opened. Concurrent writes still require external serialization.
+Snapshots contain source values in plaintext. Restrict
 access, minimize the exported fields and apply your storage and retention
 controls. The API appends events and returns frozen models. The hash chain and
 an independently retained receipt allow edit detection, including edits to the
@@ -148,7 +154,8 @@ differs from the saved one. Preserve the software revision for audits.
 
 ## Tests
 
-`python -m pytest tests/test_evidence.py` runs without PostgreSQL. With the
+`python -m pytest tests/test_evidence.py tests/test_receipts.py`
+runs without PostgreSQL. With the
 postgres and dev extras installed, set `ORLOG_TEST_POSTGRES` to a disposable
 server DSN with CREATEDB, then run `python -m pytest tests/test_postgres.py`.
 Each test creates and removes its own uniquely named database.

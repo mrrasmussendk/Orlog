@@ -30,9 +30,10 @@ always say *why* it believes something.
 A June recovery report says Payments passed. It cites a genuine January test.
 Can you tell that a failed May test is missing from the export?
 
-The optional PostgreSQL provider checks the returned history against a separate
-source inventory. Orlog abstains on incomplete evidence and saves an append-only
-snapshot for offline replay. Run the synthetic bank example from this checkout.
+The bank's test register lists two drills. The export contains one. Orlog
+**abstains** until the missing result arrives, then **rejects** the report.
+If someone edits the May result later, the original receipt still shows why
+the reviewer rejected it. Run the synthetic example with Docker Compose.
 
 ```sh
 docker compose -f compose.recovery.yaml up --build --exit-code-from report
